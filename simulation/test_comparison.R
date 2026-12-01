@@ -1,11 +1,18 @@
-# Draw Appendix C Wilson intervals from the saved comparison summary.
-# Set parameters below; relative paths resolve from the repository root.
+# Compare Ky-Fan (k = 1, 3), LC, CLX, CZZW, and WZZ under H0.
+# Edit parameters below; paths are relative to the project root.
 params <- list(
-  input_csv = "data/comparison_summary.csv",
-  figure_dir = "results/figures"
+  profile = "manuscript",
+  R = 1000, # Repetitions per scenario.
+  B = 1000, # Permutations or multiplier draws per test.
+  alpha = 0.05,
+  seed = 20260925,
+  workers = 7, # Parallel workers (1-7).
+  resume = TRUE, # Resume a matching run.
+  checkpoint_every = 10, # Repetitions between checkpoints.
+  output_root = "results/comparison"
 )
 
-# Find this entry file for both Rscript and source() calls.
+# Locate this script when run with Rscript or source().
 .slads_entry_file <- local({
   files <- vapply(sys.frames(), function(frame) {
     if (is.null(frame$ofile)) "" else as.character(frame$ofile)[1L]
@@ -17,10 +24,10 @@ params <- list(
     sub("^--file=", "", arg[1L])
   }
 })
-# Handle source(..., chdir = TRUE), which changes the working directory.
+# Support source(..., chdir = TRUE).
 if (!file.exists(.slads_entry_file) && file.exists(basename(.slads_entry_file))) {
   .slads_entry_file <- basename(.slads_entry_file)
 }
 .slads_entry_file <- normalizePath(.slads_entry_file, winslash = "/", mustWork = TRUE)
 source(file.path(dirname(.slads_entry_file), "..", "R", "entrypoint.R"), local = TRUE)
-result <- slads_entry("appendix", params, .slads_entry_file)
+result <- slads_entry("comparison", params, .slads_entry_file)

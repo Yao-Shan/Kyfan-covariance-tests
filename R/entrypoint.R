@@ -1,6 +1,6 @@
-# Read optional parameter overrides for simulation scripts.
+# Parse script parameters and launch a workflow.
 slads_parameters <- function(params, args = character()) {
-  # Apply R options first; command-line arguments take precedence.
+  # Command-line arguments override R options.
   overrides <- getOption("slads.params", list())
   if (!is.list(overrides) || (length(overrides) &&
       (is.null(names(overrides)) || any(!nzchar(names(overrides))) ||
@@ -8,7 +8,7 @@ slads_parameters <- function(params, args = character()) {
     stop("options(slads.params=...) must be a named list of script parameters.")
   }
   params <- modifyList(params, overrides)
-  # Use a small design to check execution.
+  # Smoke mode checks execution with a small design.
   if ("--smoke" %in% args) {
     if (!"profile" %in% names(params)) stop("This script does not run simulations.")
     params$profile <- "smoke"
@@ -24,7 +24,7 @@ slads_parameters <- function(params, args = character()) {
     name <- sub("^--([^=]+)=.*$", "\\1", arg)
     value <- sub("^--[^=]+=", "", arg)
     if (!name %in% names(params)) stop("Unknown parameter: ", name)
-    # Parse each value using the default parameter type.
+    # Preserve the parameter's default type.
     original <- params[[name]]
     if (is.logical(original)) {
       if (!tolower(value) %in% c("true", "false")) {
@@ -44,7 +44,7 @@ slads_parameters <- function(params, args = character()) {
   params
 }
 
-# Isolate workflow helpers and return the completed run.
+# Load helpers in a separate environment and run the workflow.
 slads_entry <- function(workflow, params, input_path,
                         args = commandArgs(trailingOnly = TRUE)) {
   input_path <- normalizePath(input_path, winslash = "/", mustWork = TRUE)

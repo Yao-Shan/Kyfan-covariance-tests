@@ -1,7 +1,6 @@
-# Base-R simulation generators and fixed-order Ky-Fan permutation tests.
+# Data generators and fixed-order Ky-Fan permutation tests (base R).
 
-# Derive seeds from the master seed and ordered scenario/repetition/purpose tags.
-# Worker IDs are excluded; changing the key encoding changes the random streams.
+# Derive seeds from scenario/repetition/purpose tags, independent of worker count.
 slads_seed <- function(master, ...) {
   key <- paste(..., collapse = "|")
   h <- as.double(master %% 2147483646)
@@ -9,14 +8,13 @@ slads_seed <- function(master, ...) {
   as.integer(h + 1)
 }
 
-# Fix all RNG algorithms, including sample.int(), before setting each stream.
+# Set reproducible RNG algorithms and seed.
 slads_set_seed <- function(seed) {
   RNGkind("Mersenne-Twister", "Inversion", "Rejection")
   set.seed(seed)
 }
 
-# C1--C4 are the paper covariance designs; SPIKE10 supports
-# slads_grid(profile = "spectral") in R/table_reproduction.R.
+# Paper covariance designs C1--C4; SPIKE10 is an extra spectral scenario.
 slads_covariance <- function(p, model = "C1") {
   stopifnot(p >= 5L, p == as.integer(p))
   if (model == "C1")
@@ -29,7 +27,7 @@ slads_covariance <- function(p, model = "C1") {
     stopifnot(p %% 2L == 0L)
     S <- diag(p)
     start <- 1L
-    # One size-four block followed by size-two blocks, each with correlation 0.6.
+    # Blocks of size 4, then 2, with within-block correlation 0.6.
     for (d in c(4L, rep(2L, (p - 4L) / 2L))) {
       ii <- seq.int(start, length.out = d)
       S[ii, ii] <- 0.4 * diag(d) + 0.6
@@ -42,15 +40,15 @@ slads_covariance <- function(p, model = "C1") {
   stop("Unknown covariance model: ", model)
 }
 
-# Use the symmetric positive-definite square root to preserve the generator.
+# Symmetric positive-definite square root of Sigma.
 slads_sqrt <- function(Sigma) {
   e <- eigen(Sigma, symmetric = TRUE)
   stopifnot(min(e$values) > 0)
   tcrossprod(sweep(e$vectors, 2L, sqrt(e$values), "*"), e$vectors)
 }
 
-# Draw independent rows with the target covariance from standardized laws.
-# T/E/G share one random scale per row; draw order determines reproducible streams.
+# Draw independent rows with the target covariance; T/E/G share a scale within each row.
+# Laws: N normal, T t8, E exponential mixture, G gamma mixture, L logistic.
 slads_draw <- function(n, law, sqrt_sigma) {
   p <- ncol(sqrt_sigma)
   if (law == "L") {
@@ -65,20 +63,20 @@ slads_draw <- function(n, law, sqrt_sigma) {
       G = sqrt(rgamma(n, shape = 3, scale = 1 / 3)),
       stop("Unknown standardized law: ", law)
     )
-    # Column-wise recycling applies the same scale to every coordinate in a row.
+    # R recycles the row scales across columns.
     Z <- Z * scale
   }
   Z %*% sqrt_sigma
 }
 
-# For symmetric D, position k is its Ky-Fan norm: the k largest singular values summed.
+# Cumulative sums of descending absolute eigenvalues; position k is the Ky-Fan norm.
 kyfan_curve <- function(D) cumsum(sort(
   abs(eigen(D, symmetric = TRUE, only.values = TRUE)$values), decreasing = TRUE
 ))
 
-# Test prespecified orders for equal-size m x p samples using shared permutations.
-# Rows of assignments select the first group's pooled indices; their count overrides B.
-# Orders are not selected from the data; each p-value is unadjusted.
+# Test prespecified orders on two m x p samples, sharing permutations across orders.
+# Optional assignments: one row of first-group indices per permutation; overrides B.
+# Return separate, unadjusted p-values for each order.
 kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
                              keep_spectra = FALSE, assignments = NULL) {
   stopifnot(
@@ -99,7 +97,7 @@ kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
     B <- nrow(assignments)
   }
   Z <- rbind(X, Y)
-  # Pooled centering leaves covariance differences unchanged and improves stability.
+  # Pooled centering improves stability without changing group covariances.
   Z <- sweep(Z, 2L, colMeans(Z), "-")
   total_sum <- colSums(Z)
   total_cross <- crossprod(Z)
@@ -108,7 +106,7 @@ kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
     a <- colSums(A)
     b <- total_sum - a
     AA <- crossprod(A)
-    # Recover the covariance difference from pooled sums, using m - 1 in both groups.
+    # Group-centered covariance difference, with denominator m - 1.
     D <- (2 * AA - total_cross - (tcrossprod(a) - tcrossprod(b)) / m) / (m - 1)
     kyfan_curve(D)
   }
@@ -127,11 +125,10 @@ kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
     out[b, ] <- if (keep_spectra) v else v[ks]
   }
   chosen <- if (keep_spectra) out[, ks, drop = FALSE] else out
-  # The common sqrt(m) factor cancels in upper-tail comparisons.
-  # Include ties and apply the plus-one correction separately to each order.
+  # Plus-one upper tails include ties; the common sqrt(m) factor cancels.
   pv <- (1 + colSums(sweep(chosen, 2L, observed[ks], ">="))) / (B + 1)
   names(pv) <- paste0("k", ks)
-  # statistic and perm are scaled by sqrt(m); observed and perm_spectra are not.
+  # Scale statistic/perm by sqrt(m); observed/perm_spectra remain unscaled.
   list(p_value = pv, statistic = setNames(sqrt(m) * observed[ks], names(pv)), observed = observed,
     perm = sqrt(m) * chosen, perm_spectra = if (keep_spectra) out else NULL, B = B, ks = ks)
 }

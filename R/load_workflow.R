@@ -1,6 +1,6 @@
-# Resolve project paths and load workflow dependencies.
+# Resolve project paths and load workflow modules.
 
-# Locate the repository from an entry file in the root, simulation/, or reports/.
+# Find the project root from a script or report path.
 slads_workflow_root <- function(input_path) {
   input_path <- normalizePath(input_path, winslash = "/", mustWork = TRUE)
   if (dir.exists(input_path)) stop("input_path must name an entry file.")
@@ -13,7 +13,7 @@ slads_workflow_root <- function(input_path) {
   normalizePath(root, winslash = "/", mustWork = TRUE)
 }
 
-# Resolve relative paths from the repository root, allowing new output paths.
+# Resolve input and output paths from the project root.
 slads_resolve_path <- function(path, root = .slads_source_root) {
   if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
     stop("path must be one nonempty string.")
@@ -23,7 +23,7 @@ slads_resolve_path <- function(path, root = .slads_source_root) {
   normalizePath(path, winslash = "/", mustWork = FALSE)
 }
 
-# List each workflow's dependencies in load order.
+# List modules in load order.
 slads_workflow_files <- function(workflow) {
   modules <- switch(workflow,
     tables = c("simulation_core.R", "table_reproduction.R"),
@@ -36,7 +36,7 @@ slads_workflow_files <- function(workflow) {
                    "workflows.R"))
 }
 
-# Use a separate environment for each workflow to avoid helper-name conflicts.
+# Load into the supplied environment; callers isolate workflows to avoid name conflicts.
 slads_load_workflow <- function(workflow, input_path, envir = parent.frame()) {
   input_path <- normalizePath(input_path, winslash = "/", mustWork = TRUE)
   root <- slads_workflow_root(input_path)
@@ -54,7 +54,7 @@ slads_load_workflow <- function(workflow, input_path, envir = parent.frame()) {
   assign(".slads_input_path", input_path, envir = envir)
   assign(".slads_source_root", root, envir = envir)
   assign(".slads_source_files", files, envir = envir)
-  # Hash entrypoint.R as a dependency without sourcing it again.
+  # Track entrypoint.R without loading it twice.
   source_files <- files[grepl("\\.R$", files) & files != "R/entrypoint.R"]
   for (file in source_files) sys.source(file.path(root, file), envir = envir)
   invisible(envir)

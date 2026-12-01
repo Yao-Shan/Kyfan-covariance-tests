@@ -1,6 +1,6 @@
-# Track source files and preserve runnable snapshots.
+# Hash source files and save runnable snapshots.
 
-# Record repository-relative paths and file hashes without drawing random numbers.
+# Record source paths and hashes without changing the RNG state.
 slads_source_manifest <- function(input_path) {
   input_path <- normalizePath(input_path, winslash = "/", mustWork = TRUE)
   root <- normalizePath(.slads_source_root, winslash = "/", mustWork = TRUE)
@@ -25,7 +25,7 @@ slads_source_manifest <- function(input_path) {
     stringsAsFactors = FALSE)
 }
 
-# Include all source text in the run identity, including comments.
+# All source text, including comments, contributes to the run ID.
 slads_source_hash <- function(input_path) {
   manifest <- slads_source_manifest(input_path)
   tmp <- tempfile(pattern = "slads-sources-")
@@ -34,7 +34,7 @@ slads_source_hash <- function(input_path) {
   unname(tools::md5sum(tmp))
 }
 
-# Copy sources into the run directory and verify any existing copies.
+# Save source copies and verify their hashes.
 slads_snapshot_sources <- function(directory, input_path) {
   manifest <- slads_source_manifest(input_path)
   destination <- file.path(directory, "source_snapshot")

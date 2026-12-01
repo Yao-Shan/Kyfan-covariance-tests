@@ -1,0 +1,258 @@
+---
+title: "Ky–Fan simulation"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+    code_folding: hide
+    self_contained: true
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    latex_engine: xelatex
+    number_sections: true
+params:
+  mode: "rerun" # Use "archived" to display saved results.
+  profile: "manuscript"
+  R: 1000 # Independent sample pairs per scenario.
+  B: 1000 # Permutations per sample pair.
+  alpha: 0.05
+  seed: 20260925
+  workers: 1
+  resume: true
+  output_root: "results/tables"
+  reference_csv: "" # Empty skips the fixed-reference comparison.
+  reference_rate_column: "rejection_rate"
+  reference_R: 1000 # Repetitions used to estimate the reference rates.
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE, warning = TRUE, message = TRUE, fig.width = 9, fig.height = 5
+)
+.slads_input_path <- normalizePath(knitr::current_input(dir = TRUE), mustWork = TRUE)
+knitr::opts_knit$set(root.dir = dirname(.slads_input_path))
+stopifnot(params$mode %in% c("rerun", "archived"))
+```
+
+```{r load-workflow, include=FALSE}
+source(file.path(dirname(.slads_input_path), "..", "R", "load_workflow.R"),
+  local = knitr::knit_global())
+# Keep workflow helpers separate.
+.workflow <- new.env(parent = globalenv())
+slads_load_workflow("tables", .slads_input_path, envir = .workflow)
+```
+
+# Run the simulation
+
+This report estimates rejection rates for fixed-order Ky–Fan permutation tests
+under covariance equality and produces Tables 1–3.
+**Knit runs the full design by default:** 180 scenarios, $k=1,3$, and
+$R=B=1000$, producing 360 result cells. Use the smoke example for a short execution check.
+
+Run from the project root, or pass this report's absolute path to
+`rmarkdown::render()`. Relative parameter paths resolve from the project root.
+Rendering requires `rmarkdown`, `knitr`, and Pandoc; calculations use base R.
+Keep `R/`, `simulation/`, and `reports/` together. Fresh simulations need no saved data.
+
+| Parameter | Purpose |
+|:--|:--|
+| `R`, `B` | Independent sample pairs per scenario and permutations per test |
+| `profile` | `manuscript`: main design; `archive`: extended design; `smoke`: execution check |
+| `mode` | `rerun`: simulate; `archived`: display saved results without simulation |
+| `alpha`, `seed` | Rejection level and master random seed |
+| `workers`, `resume` | Parallel workers and checkpoint resumption |
+| `output_root` | Results directory |
+| `reference_csv` | Optional fixed table for comparing rejection rates |
+
+```{r usage, eval=FALSE}
+# Check execution only.
+rmarkdown::render(
+  "reports/kyfan_simulation.Rmd",
+  params = list(mode = "rerun", profile = "smoke", R = 20, B = 99),
+  output_file = "kyfan_simulation_smoke.html"
+)
+
+# Manuscript design: 180 scenarios, k = 1 and 3, R = B = 1000.
+rmarkdown::render(
+  "reports/kyfan_simulation.Rmd",
+  params = list(mode = "rerun", profile = "manuscript", R = 1000, B = 1000),
+  output_file = "kyfan_simulation_full.html"
+)
+
+# Extended design: 360 scenarios and 1,020 scenario/order cells.
+rmarkdown::render(
+  "reports/kyfan_simulation.Rmd",
+  params = list(mode = "rerun", profile = "archive", R = 1000, B = 1000),
+  output_file = "kyfan_simulation_extended.html"
+)
+```
+
+`mode="archived"` requires `data/table_archive.csv` and supports the `manuscript`
+and `archive` profiles. With `mode="rerun"`, the `archive` profile generates new
+samples for the extended design.
+
+# Design and test
+
+Each group has $m$ independent observations with mean zero and covariance $\Sigma$.
+Data are generated as $W=\Sigma^{1/2}Z$ using the symmetric positive-definite square root.
+
+| Code | Standardized vector $Z$ |
+|:---|:---|
+| N | Independent standard normal coordinates |
+| T | $\sqrt{6/Q}H$, $Q\sim\chi^2_8$, $H\sim N(0,I_p)$ |
+| E | $\sqrt{E}H$, $E\sim\operatorname{Exp}(1)$ |
+| G | $\sqrt{V}H$, $V\sim\operatorname{Gamma}(3,\text{scale}=1/3)$ |
+| L | Independent standard logistic coordinates scaled by $\sqrt{3}/\pi$ |
+
+T, E, and G use one independent mixing variable per observation, shared across
+its coordinates; $H\sim N(0,I_p)$ is independent of that variable.
+
+| Covariance | Definition |
+|:---|:---|
+| C1 | $I_p$ |
+| C2 | Entry $(i,j)$ is $0.5^{|i-j|}$ |
+| C3 | First five diagonal entries are 4; the rest are 1 |
+| C4 | One block of size 4, then blocks of size 2; each is $0.4I_d+0.6J_d$ |
+
+All 15 distribution pairs satisfy covariance equality. The five same-distribution
+pairs also provide exchangeable controls; the other ten pairs have different laws.
+These experiments measure null rejection rates, not power.
+
+The main design uses $(p,m)=(10,50),(10,150),(40,150)$ and $k=1,3$.
+The extended design crosses the orders below with C1–C4 and all 15 pairs:
+
+| $(p,m)$ | Orders $k$ |
+|:---|:---|
+| $(10,50),(10,150)$ | 1, 3 |
+| $(20,50),(40,50)$ | 1, 2, 3 |
+| $(20,150)$ | 1, 2, 5 |
+| $(40,150)$ | 1, 2, 3, 5 |
+
+For $D=\widehat\Sigma_X-\widehat\Sigma_Y$, let $|\lambda|_{(j)}(D)$ be the
+$j$th largest absolute eigenvalue. The statistic and upper-tail p-value are
+
+$$T_k=\sqrt m\sum_{j=1}^{k}|\lambda|_{(j)}(D),$$
+
+$$\widehat p_k=\frac{1+\sum_{b=1}^B\mathbf 1\{T_{k,b}\geq T_{k,\mathrm{obs}}\}}{B+1},
+\qquad \text{reject if }\widehat p_k\leq\alpha.$$
+
+Each permutation uniformly assigns $m$ pooled observations to each group.
+Group means and covariance matrices, with denominator $m-1$, are recomputed.
+All prespecified orders share data and permutations; each gives an unadjusted p-value.
+Seeds depend on the scenario, replicate, and purpose, so changing worker count
+or execution order preserves the random streams.
+
+# Scenarios
+
+```{r scenario-grid}
+# Run once and reuse the results.
+run <- .workflow$slads_execute_workflow("tables", params)
+grid <- run$grid
+table_data <- run$table_data
+result_dir <- run$result_dir
+knitr::kable(data.frame(
+  Item = c("Profile", "Scenarios", "Scenario/order result cells",
+           "Requested repetitions R", "Requested permutations B", "Nominal level"),
+  Value = c(params$profile, nrow(grid),
+            sum(lengths(strsplit(grid$ks, ",", fixed = TRUE))),
+            params$R, params$B, params$alpha)
+))
+```
+
+# Optional reference
+
+Leave `reference_csv: ""` to skip comparison. A supplied CSV must contain `p`, `m`,
+`covariance`, `pair`, `k`, and the rate column selected by `reference_rate_column`.
+Set `reference_R` to its repetition count. References are checked before simulation
+and must lie outside the current run directory.
+
+`data/manuscript_reference.csv` contains the saved 360-cell manuscript rerun.
+Reference estimates are read only and do not affect simulated samples or decisions.
+
+```{r optional-reference}
+if (is.null(run$reference_info)) {
+  cat("No reference supplied. Simulation requires no saved results.\n")
+} else {
+  cat("Fixed reference:", run$reference_info$path, "\nRate column:",
+      run$reference_info$rate_column, "\n")
+}
+```
+
+# Saved results
+
+Each run saves its configuration, source snapshot, replicate p-values and decisions,
+summary CSVs, and R session information. Checkpoints are saved every 10 replicates.
+Matching code and configuration allow resumption. Comments and report text affect
+source hashes, so use an older run's source snapshot to resume that version.
+
+`workers` defaults to 1 and is capped at 7, with one BLAS/OpenMP thread per worker.
+The table runner uses serial execution on Windows.
+
+```{r run}
+cat("Source:", run$provenance, "\nOutput directory:", result_dir, "\n")
+```
+
+# Rejection rates
+
+For $s$ rejections in $R$ completed repetitions,
+
+$$\widehat q=s/R,\qquad
+\operatorname{MCSE}(\widehat q)=\sqrt{\widehat q(1-\widehat q)/R}.$$
+
+Summaries include pointwise 95% Wilson intervals and `rate_minus_alpha`, the
+estimated rate minus the nominal level. Smoke runs check execution only.
+
+```{r simulation-summary}
+if (!is.null(run$diagnostics)) {
+  knitr::kable(head(run$diagnostics, 12), digits = 4)
+} else {
+  cat("Saved table view: archived estimates used R=B=1000 and alpha=0.05.\n")
+}
+```
+
+# Tables
+
+Entries are rejection rates with Monte Carlo standard errors. Scenarios outside
+a smoke or partial run appear as dashes.
+
+```{r tables, results='asis', echo=FALSE}
+groups <- unique(table_data[c("p", "m", "k")])
+for (i in seq_len(nrow(groups))) {
+  g <- groups[i, ]
+  cat(sprintf("\n\n## p=%d, m=%d, k=%d\n\n", g$p, g$m, g$k))
+  tab <- .workflow$format_paper_table(table_data, g$p, g$m, g$k)
+  print(knitr::kable(tab, align = c("l", rep("c", ncol(tab) - 1L))))
+}
+```
+
+# Reference comparison
+
+Differences are **new rate minus reference rate**. Combined MCSEs assume independent
+simulations; agreement within them does not establish exact reproduction.
+Exact reproduction also requires matching code, random streams, and configuration.
+
+New results without a reference match are retained. Reference metadata and comparisons
+are saved in a separate `reference_comparisons/` directory.
+
+```{r differences}
+if (!is.null(run$comparison)) {
+  cat("Comparison directory:", run$comparison_dir, "\n")
+  knitr::kable(head(run$comparison, 30), digits = 4)
+} else {
+  cat("Reference comparison skipped.\n")
+}
+```
+
+# Code and R session
+
+| File | Purpose |
+|:--|:--|
+| `R/simulation_core.R` | Data generation and Ky–Fan permutation tests |
+| `R/table_reproduction.R` | Scenarios, simulation, summaries, and tables |
+| `R/runtime.R` | Source hashes and code snapshots |
+
+```{r session}
+sessionInfo()
+```

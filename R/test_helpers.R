@@ -1,13 +1,13 @@
-# Shared LC/CLX/CZZW validation and CLX/CZZW covariance-entry products.
-# Observations are rows and variables are columns.
+# LC/CLX/CZZW input checks and CLX/CZZW covariance-entry products.
+# Rows are observations; columns are variables.
 
-# Preserve failure diagnostics with missing p-values and statistics.
+# Return NA results with failure diagnostics.
 .slads_entry_failure <- function(status, detail) {
   list(p_value = NA_real_, statistic = NA_real_, status = status, detail = detail)
 }
 
-# Require finite numeric matrices with matching column counts; sample sizes may differ.
-# Return NULL on success or a failure record on invalid input.
+# Check finite numeric matrices with matching columns; sample sizes may differ.
+# Return NULL if valid, otherwise a failure record.
 .slads_entry_validate <- function(X, Y, min_n = 4L, min_p = 1L) {
   if (!is.matrix(X) || !is.matrix(Y) || !is.numeric(X) || !is.numeric(Y))
     return(.slads_entry_failure("invalid_input", "X and Y must be numeric matrices."))
@@ -20,7 +20,7 @@
 }
 
 # Standardize upper-triangle covariance differences, including the diagonal.
-# CLX/CZZW covariances use 1/n; cov() uses 1/(n - 1).
+# Use covariance denominator n, as required by CLX/CZZW.
 .slads_entry_products <- function(X, Y) {
   p <- ncol(X)
   n1 <- nrow(X)
@@ -34,9 +34,9 @@
   sy <- colMeans(V)
   U <- sweep(U, 2L, sx, "-")
   V <- sweep(V, 2L, sy, "-")
-  # Each centered product variance also uses 1/n, then is divided by sample size.
+  # Entry variances use denominator n, then divide by sample size.
   denominator <- colMeans(U * U)/n1 + colMeans(V * V)/n2
-  # A single invalid entry variance fails the test; entries are never dropped.
+  # Any invalid entry variance fails the whole test.
   if (any(!is.finite(denominator)) || any(denominator <= 0))
     return(.slads_entry_failure(
       "invalid_entry_variance",

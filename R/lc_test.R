@@ -1,9 +1,8 @@
-# LC (Li--Chen, 2012): full mean-corrected U-statistic with normal calibration.
-# Requires R/test_helpers.R; observations are rows and variables are columns.
+# LC (Li--Chen, 2012): mean-corrected U-statistic with normal calibration.
+# Requires R/test_helpers.R. Rows are observations; columns are variables.
 
-# Estimate tr(Sigma^2) using Li--Chen (2012), Eq. (2.1), in O(n^2 p) time.
-# Translation invariance permits centering; zeroing H's diagonal lets row sums
-# recover the ordered triple and quadruple terms with all indices distinct.
+# Estimate tr(Sigma^2), Li--Chen Eq. (2.1), using distinct-index Gram sums.
+# Translation invariance permits sample centering.
 .slads_trace_square_u <- function(X, already_centered = FALSE) {
   n <- nrow(X)
   if (n < 4L)
@@ -21,7 +20,7 @@
     s4 / (n * (n - 1) * (n - 2) * (n - 3))
 }
 
-# Combine trace estimates into an unbiased estimate of ||Sigma1 - Sigma2||_F^2.
+# Unbiased estimate of the squared Frobenius covariance difference.
 .slads_li_components <- function(X, Y) {
   n1 <- nrow(X)
   n2 <- nrow(Y)
@@ -29,20 +28,18 @@
   Yc <- sweep(Y, 2L, colMeans(Y), "-")
   A1 <- .slads_trace_square_u(Xc, already_centered = TRUE)
   A2 <- .slads_trace_square_u(Yc, already_centered = TRUE)
-  # Eq. (2.2) reduces to tr(cov(X) cov(Y)), with denominators n1 - 1 and n2 - 1.
-  # The Gram form avoids constructing p-by-p sample covariance matrices.
+  # Eq. (2.2): tr(cov(X) cov(Y)), computed without p-by-p matrices.
   C12 <- sum(tcrossprod(Xc, Yc)^2)/((n1 - 1) * (n2 - 1))
   list(A1 = A1, A2 = A2, C12 = C12, T = A1 + A2 - 2 * C12, n1 = n1, n2 = n2)
 }
 
-# Calibrate the full U-statistic with a standard-normal upper tail.
-# A nonpositive or non-finite null scale returns a failure record.
+# Standard-normal upper-tail test; invalid null scales return a failure record.
 method_lc <- function(X, Y) {
   invalid <- .slads_entry_validate(X, Y)
   if (!is.null(invalid))
     return(invalid)
   a <- .slads_li_components(X, Y)
-  # Cross-sample weights follow Li--Chen (2012), p. 914, and the authors' PEtests code.
+  # Cross-sample weights: Li--Chen (2012), p. 914; authors' PEtests code.
   sd0 <- 2 * a$A1/a$n2 + 2 * a$A2/a$n1
   if (!is.finite(sd0) || sd0 <= 0 || !is.finite(a$T))
     return(.slads_entry_failure(

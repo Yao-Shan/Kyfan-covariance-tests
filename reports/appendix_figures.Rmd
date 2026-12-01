@@ -1,0 +1,107 @@
+---
+title: "Appendix C figures"
+output:
+  html_document:
+    toc: true
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    latex_engine: xelatex
+params:
+  input_csv: "data/comparison_summary.csv" # Saved six-method simulation summary.
+  figure_dir: "results/figures"
+---
+
+This report checks saved comparison results and exports the eight Appendix C
+figures with pointwise 95% Wilson intervals. It does not rerun simulations.
+
+## Run and inputs
+
+From the project root:
+
+```r
+rmarkdown::render("reports/appendix_figures.Rmd")
+```
+
+From another directory, pass this report's absolute path. Override parameters
+with `params = list(...)`; relative paths resolve from the project root.
+
+| Parameter | Default | Purpose |
+|:--|:--|:--|
+| `input_csv` | `data/comparison_summary.csv` | Saved comparison results |
+| `figure_dir` | `results/figures` | Directory for eight PDFs |
+
+Matching PDF names are replaced. HTML rendering requires `rmarkdown`, `knitr`,
+and Pandoc; validation and PDF plotting use base R. Keep the project structure
+and input CSV together.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = TRUE)
+.slads_input_path <- normalizePath(knitr::current_input(dir = TRUE),
+                                   winslash = "/", mustWork = TRUE)
+source(file.path(dirname(.slads_input_path), "..", "R", "load_workflow.R"),
+  local = knitr::knit_global())
+# Keep plotting helpers separate.
+.workflow <- new.env(parent = globalenv())
+slads_load_workflow("appendix", .slads_input_path, envir = .workflow)
+plot_spec <- .workflow$appendix_plot_spec()
+```
+
+## Check the saved results
+
+The figures use $m=150$, $p\in\{10,40\}$, four covariance structures, 15 distribution
+pairs, and six methods: **720 unique cells**. Legacy labels `Chang` and `Wang`
+are mapped to `CZZW` and `WZZ`.
+
+```{r method-table}
+knitr::kable(plot_spec$method_table, row.names = FALSE)
+```
+
+For $r$ rejections in $n$ valid replications, let $\widehat q=r/n$ and
+$z=\Phi^{-1}(0.975)$. The 95% Wilson interval is
+
+\[
+\frac{\widehat q+z^2/(2n)\ \pm\ z\sqrt{\widehat q(1-\widehat q)/n+z^2/(4n^2)}}
+     {1+z^2/n}.
+\]
+
+Each cell must contain 1,000 valid replications at nominal level 0.05 and confidence
+level 0.95. If supplied, `B`, `failed`, and `complete` must show 1,000 draws,
+zero failures, and completion. Rates, intervals, and available MCSE and conditional
+summaries are checked against integer counts with tolerance $10^{-10}$.
+PDFs are written only after validation succeeds.
+
+```{r validate-data}
+# Validate before exporting.
+run <- .workflow$slads_execute_workflow("appendix", params)
+plot_paths <- run$plot_paths
+checked <- run$checked
+knitr::kable(checked$validation, digits = 16, row.names = FALSE)
+cat("Validated", nrow(checked$data), "cells across", length(run$output_files),
+    "figures; valid replications per cell:",
+    paste(unique(checked$data$valid), collapse = ", "), "\n")
+```
+
+## Export figures
+
+Blue marks same-distribution pairs; orange marks different-distribution pairs.
+The vertical dashed line is 0.05; the horizontal line separates the five
+same-distribution pairs from the ten different-distribution pairs.
+Panels are Ky–Fan ($k=1$), Ky–Fan ($k=3$), LC, CLX, CZZW, and WZZ.
+
+The x-axis ranges are 0–0.28 for LC and 0–0.12 for other methods; out-of-range
+intervals raise an error. Intervals describe pointwise Monte Carlo uncertainty,
+not simultaneous confidence bands.
+
+```{r export-pdfs}
+output_files <- run$output_files
+knitr::kable(data.frame(Figure = basename(output_files),
+                        Bytes = file.info(output_files)$size), row.names = FALSE)
+cat("Wrote eight vector PDFs to:", plot_paths$figure_dir, "\n")
+```
+
+## R session
+
+```{r session-information}
+sessionInfo()
+```

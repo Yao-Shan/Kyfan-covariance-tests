@@ -1,18 +1,21 @@
-# Compare two Ky-Fan orders with LC, CLX, CZZW, and WZZ under H0.
-# Set parameters below; relative paths resolve from the repository root.
+# Simulate fixed-order Ky-Fan tests for Tables 1-3.
+# Edit parameters below; paths are relative to the project root.
 params <- list(
+  mode = "rerun", # Use "archived" to display saved results.
   profile = "manuscript",
-  R = 1000, # Independent sample pairs per scenario.
-  B = 1000, # Ky-Fan permutations and CZZW Gaussian multiplier draws.
+  R = 1000, # Repetitions per scenario.
+  B = 1000, # Permutations per test.
   alpha = 0.05,
   seed = 20260925,
-  workers = 7, # Maximum number of parallel scenario workers.
-  resume = TRUE, # Reuse checkpoints with matching configuration and source.
-  checkpoint_every = 10, # Save after this many repetitions per scenario.
-  output_root = "results/comparison"
+  workers = 1,
+  resume = TRUE, # Resume a matching run.
+  output_root = "results/tables",
+  reference_csv = "", # Optional reference CSV.
+  reference_rate_column = "rejection_rate",
+  reference_R = 1000 # Reference repetition count.
 )
 
-# Find this entry file for both Rscript and source() calls.
+# Locate this script when run with Rscript or source().
 .slads_entry_file <- local({
   files <- vapply(sys.frames(), function(frame) {
     if (is.null(frame$ofile)) "" else as.character(frame$ofile)[1L]
@@ -24,10 +27,10 @@ params <- list(
     sub("^--file=", "", arg[1L])
   }
 })
-# Handle source(..., chdir = TRUE), which changes the working directory.
+# Support source(..., chdir = TRUE).
 if (!file.exists(.slads_entry_file) && file.exists(basename(.slads_entry_file))) {
   .slads_entry_file <- basename(.slads_entry_file)
 }
 .slads_entry_file <- normalizePath(.slads_entry_file, winslash = "/", mustWork = TRUE)
 source(file.path(dirname(.slads_entry_file), "..", "R", "entrypoint.R"), local = TRUE)
-result <- slads_entry("comparison", params, .slads_entry_file)
+result <- slads_entry("tables", params, .slads_entry_file)

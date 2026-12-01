@@ -1,0 +1,195 @@
+---
+title: "Covariance test comparison"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    code_folding: hide
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    latex_engine: xelatex
+params:
+  profile: "manuscript"
+  R: 1000 # Independent sample pairs per scenario.
+  B: 1000 # Ky-Fan permutations and CZZW Gaussian multiplier draws.
+  alpha: 0.05
+  seed: 20260925
+  workers: 7 # Maximum number of parallel scenario workers.
+  resume: true
+  checkpoint_every: 10 # Save after this many repetitions per scenario.
+  output_root: "results/comparison"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = TRUE, message = FALSE, cache = FALSE)
+.slads_input_path <- normalizePath(knitr::current_input(dir = TRUE), mustWork = TRUE)
+knitr::opts_knit$set(root.dir = dirname(.slads_input_path))
+source(file.path(dirname(.slads_input_path), "..", "R", "load_workflow.R"))
+# Keep workflow helpers separate.
+.workflow <- new.env(parent = globalenv())
+slads_load_workflow("comparison", .slads_input_path, envir = .workflow)
+```
+
+## Run the comparison
+
+This report compares null rejection rates for Ky–Fan ($k=1,3$), LC, CLX, CZZW,
+and WZZ. All six methods use the same samples and retain their own calibration.
+The two Ky–Fan orders also share permutations.
+
+**Knit runs the full design:** three $(p,m)$ settings, four covariance structures,
+and 15 distribution pairs, giving 180 scenarios and 1,080 scenario–method results.
+Defaults are $R=B=1000$, $\alpha=0.05$, and seven workers with one BLAS thread each.
+`R` is the number of independent sample pairs; `B` is the number of permutations
+or Gaussian multiplier draws. Table 4 selects part of these results; Appendix C
+uses the full $m=150$ subset.
+
+Rendering requires `rmarkdown`, `knitr`, and Pandoc; calculations use base R.
+Keep the project structure intact. Relative parameter paths resolve from the
+project root. Use this short execution check before a full run:
+
+```{r smoke-command, eval=FALSE, echo=TRUE}
+# Check execution only.
+rmarkdown::render(
+  "reports/test_comparison.Rmd",
+  params = list(profile = "smoke", R = 3, B = 39, workers = 1),
+  output_file = "test_comparison_smoke.html"
+)
+```
+
+The smoke profile covers six scenarios and is too small to estimate test size.
+This report saves summaries and intervals; use the appendix report to draw figures.
+
+## Data and methods
+
+Independent groups each have size $m$, mean zero, and covariance $\Sigma$.
+The settings are $(p,m)=(10,50),(10,150),(40,150)$.
+
+| Code | Covariance |
+|:--|:--|
+| C1 | $I_p$ |
+| C2 | $\Sigma_{ij}=0.5^{|i-j|}$ |
+| C3 | $\operatorname{diag}(4,4,4,4,4,1,\ldots,1)$ |
+| C4 | One block of size 4, then blocks of size 2; each is $0.4I_d+0.6J_d$ |
+
+Apply the symmetric positive-definite square root of $\Sigma$ to one of five
+standardized distributions: N (normal), T ($t_8$), E (exponential-scale normal
+mixture), G (gamma-scale normal mixture), or L (independent logistic coordinates).
+
+$$
+Z_N=H,\quad Z_T=\sqrt{6/Q}\,H,\quad
+Z_E=\sqrt{E}\,H,\quad Z_G=\sqrt{V}\,H,
+$$
+
+where $H\sim N(0,I_p)$, $Q\sim\chi^2_8$, $E\sim\operatorname{Exp}(1)$, and
+$V\sim\operatorname{Gamma}(3,\text{scale}=1/3)$. Each L coordinate is
+$(\sqrt3/\pi)L_0$, with $L_0$ standard logistic.
+T, E, and G use a fresh scale for each observation, shared across its coordinates
+and independent of $H$. All five laws have mean zero and covariance $I_p$.
+
+The 15 pairs comprise five same-distribution and ten different-distribution pairs.
+All satisfy covariance equality; `exchangeable=TRUE` identifies same-distribution controls.
+
+| CSV method | Statistic and calibration |
+|:--|:--|
+| `KyFan_k1` | Fixed $k=1$ Ky–Fan norm; balanced permutations and plus-one p-value |
+| `KyFan_k3` | Fixed $k=3$; shares permutations with $k=1$ |
+| `LC` | Li–Chen full mean-corrected $U$ statistic; normal upper tail |
+| `CLX` | Maximum squared standardized covariance-entry difference; Gumbel law |
+| `CZZW` | Maximum absolute standardized entry difference; Gaussian multipliers |
+| `WZZ` | Bias-corrected quadratic discrepancy; three-cumulant chi-square approximation |
+
+Orders are prespecified, with separate unadjusted p-values. The design can fall
+outside a method's sufficient conditions: shared scales induce coordinate dependence,
+and $t_8$ has no finite eighth moment. The `applicability` column records these
+qualifications; such cases assess robustness beyond the stated guarantees.
+
+## Results
+
+```{r run-comparison, message=TRUE}
+# Compare methods on shared samples.
+run <- .workflow$slads_execute_workflow("comparison", params)
+grid <- run$grid
+result <- run$result
+```
+
+Output directory: `r result$directory`.
+Completed `r nrow(grid)` scenarios and `r nrow(result$summary)` scenario–method cells,
+with `r result$config$R` replications per scenario.
+
+```{r summary-preview}
+preview_columns <- c(
+  "p", "m", "covariance", "pair", "method", "rejections", "valid", "failed",
+  "type1_error_rate", "mcse", "ci_low", "ci_high"
+)
+knitr::kable(
+  head(result$summary[preview_columns], 12), digits = 4,
+  caption = "First 12 rows; full results in summary.csv"
+)
+```
+
+```{r failures-preview}
+# Report failures separately.
+knitr::kable(
+  aggregate(cbind(attempted, valid, failed) ~ method, data = result$summary, FUN = sum),
+  caption = "Attempts, valid replications and failures by method"
+)
+```
+
+`type1_error_rate` (also `rejection_rate`) is the rejection proportion; `mcse` is
+its binomial Monte Carlo standard error. `ci_low` and `ci_high` are pointwise
+95% Wilson limits, without multiplicity adjustment.
+
+Failures are recorded separately. Any failure makes that cell's primary rate and
+interval `NA`; `conditional_rejection_rate` and `conditional_ci_*` use valid
+replications only. Inspect `status != "ok"` in `replicates.csv` for failure reasons.
+
+## Saved results and resumption
+
+Outputs go to `results/comparison/h0_<run_id>/`:
+
+| File | Contents |
+|:--|:--|
+| `summary.csv` | Counts, rejection rates, MCSEs, Wilson intervals, and failures |
+| `replicates.csv` | Per-replication statistics, p-values, decisions, status, and seeds |
+| `failed_cells.csv` | Cells with failures |
+| `scenario_summaries/` | Summaries saved as scenarios finish |
+| `checkpoints/` | Resume files saved every `checkpoint_every` replications |
+| `configuration.*`, `scenario_grid.csv`, `sessionInfo.txt` | Settings, design, and R environment |
+| `source_snapshot/` | Entry file and loaded R modules |
+
+With `resume: true`, matching code, settings, and R version resume saved progress.
+Changing worker count preserves seeds and run identity; changing scientific settings
+or source text creates a new run ID. Use an older run's source snapshot to resume it.
+Avoid concurrent identical runs. `resume: false` starts a new directory.
+`COMPLETED.txt` marks completion; check failure counts separately.
+
+## Implementation and sources
+
+- **Ky–Fan:** each permutation assigns $m$ of the pooled $2m$ observations to the
+  first group. Means and covariances with denominator $m-1$ are recomputed.
+  Each order uses $(1+\#\{T_b\ge T_{\rm obs}\})/(B+1)$.
+- **LC:** evaluates the full distinct-index sums of orders two, three, and four,
+  with normal calibration. [Li and Chen (2012)](https://doi.org/10.1214/12-AOS993).
+- **CLX and CZZW:** include diagonal entries and use empirical covariances with
+  denominator $m$. CZZW shares each observation's Gaussian multiplier across its
+  covariance entries and uses $\#\{T_b\ge T_{\rm obs}\}/B$.
+  [Cai, Liu and Xia (2013)](https://doi.org/10.1080/01621459.2012.758041),
+  [Chang et al. (2017)](https://doi.org/10.1111/biom.12552).
+- **WZZ:** follows the authors' [2022 manuscript](https://arxiv.org/abs/2212.12338)
+  corresponding to their 2024 article; the final journal formulas have not been
+  individually audited. Nonpositive estimated cumulants produce a failure record,
+  with no truncation or substitute calibration.
+
+Legacy seed labels `Chang` and `Wang` preserve the CZZW and WZZ random streams.
+
+## Code map
+
+| File | Purpose |
+|:--|:--|
+| `R/simulation_core.R` | Data generation and Ky–Fan permutations |
+| `R/test_helpers.R` | Input checks and covariance-entry products |
+| `R/lc_test.R`, `R/clx_test.R` | LC and CLX tests |
+| `R/czzw_test.R`, `R/wzz_test.R` | CZZW and WZZ tests |
+| `R/comparison_runner.R` | Scenarios, parallel runs, checkpoints, and summaries |
+| `R/load_workflow.R` | Load workflow dependencies |
