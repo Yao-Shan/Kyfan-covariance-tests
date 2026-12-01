@@ -78,7 +78,8 @@ kyfan_curve <- function(D) cumsum(sort(
 # Optional assignments: one row of first-group indices per permutation; overrides B.
 # Return separate, unadjusted p-values for each order.
 kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
-                             keep_spectra = FALSE, assignments = NULL) {
+                             keep_spectra = FALSE, assignments = NULL,
+                             relative_tolerance = 100 * .Machine$double.eps) {
   stopifnot(
     is.matrix(X), is.matrix(Y), nrow(X) == nrow(Y), ncol(X) == ncol(Y),
     all(is.finite(X)), all(is.finite(Y))
@@ -87,6 +88,9 @@ kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
   p <- ncol(X)
   stopifnot(m > 1L, length(ks) > 0L, all(is.finite(ks)),
     all(ks >= 1L & ks <= p), all(ks == trunc(ks)))
+  stopifnot(is.numeric(relative_tolerance), !is.complex(relative_tolerance),
+    length(relative_tolerance) == 1L, is.finite(relative_tolerance),
+    relative_tolerance >= 0, relative_tolerance < 1)
   ks <- sort(unique(as.integer(ks)))
   if (is.null(assignments)) {
     stopifnot(length(B) == 1L, is.finite(B), B >= 1L, B == as.integer(B))
@@ -125,10 +129,20 @@ kyfan_permutation <- function(X, Y, ks = c(1L, 3L), B = 1000L,
     out[b, ] <- if (keep_spectra) v else v[ks]
   }
   chosen <- if (keep_spectra) out[, ks, drop = FALSE] else out
-  # Plus-one upper tails include ties; the common sqrt(m) factor cancels.
-  pv <- (1 + colSums(sweep(chosen, 2L, observed[ks], ">="))) / (B + 1)
+  # Use the covariance scale to include numerical ties, even near a zero difference.
+  # This scale changes by c^2 under common rescaling; zero requests strict comparisons.
+  tolerance <- rep(0, length(ks))
+  if (relative_tolerance > 0) {
+    covariance_scale <- kyfan_curve(total_cross / (m - 1))[ks]
+    tolerance <- relative_tolerance * pmax(abs(observed[ks]), covariance_scale)
+  }
+  exceedances <- colSums(sweep(chosen, 2L, observed[ks] - tolerance, ">="))
+  pv <- (1 + exceedances) / (B + 1)
   names(pv) <- paste0("k", ks)
   # Scale statistic/perm by sqrt(m); observed/perm_spectra remain unscaled.
   list(p_value = pv, statistic = setNames(sqrt(m) * observed[ks], names(pv)), observed = observed,
-    perm = sqrt(m) * chosen, perm_spectra = if (keep_spectra) out else NULL, B = B, ks = ks)
+    perm = sqrt(m) * chosen, perm_spectra = if (keep_spectra) out else NULL, B = B, ks = ks,
+    exceedances = setNames(exceedances, names(pv)),
+    tie_tolerance = setNames(sqrt(m) * tolerance, names(pv)),
+    relative_tolerance = relative_tolerance)
 }

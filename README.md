@@ -79,8 +79,11 @@ rmarkdown::render(
 
 The report gives the Ky–Fan norm, its scaled statistic, and the plus-one p-value.
 Results and permutation statistics are saved under `results/data_test/`.
-With no input, it displays a guide. The data interface includes numerical ties
-within `100 * .Machine$double.eps * abs(statistic)`; simulations use direct `>=`.
+With no input, it displays a guide. Both interfaces include numerical ties using
+`100 * .Machine$double.eps` times the larger of the observed statistic and the
+pooled cross-product scale. This also handles differences close to zero.
+`fit$summary$tie_tolerance` reports the tolerance; `relative_tolerance=0` selects
+strict comparisons when calling either test function directly.
 
 The manuscript assumes independent samples with a common population mean.
 Under equal covariance and different population laws, validity is asymptotic
@@ -135,3 +138,15 @@ competing methods' sufficient conditions; the reports explain these cases.
 WZZ follows the authors' 2022 manuscript corresponding to their 2024 article;
 the final journal formulas have not been audited. Failed evaluations are
 recorded separately, not counted as non-rejections.
+
+## Check the implementation
+
+Run the base-R regression checks from the project root:
+
+```sh
+Rscript tests/test_kyfan.R
+Rscript tests/test_runner_inputs.R
+```
+
+These check exact small-sample permutations, numerical ties, and simulation
+parameter validation. They do not assess statistical power or test size.

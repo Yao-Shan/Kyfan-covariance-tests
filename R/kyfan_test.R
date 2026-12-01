@@ -113,7 +113,7 @@ method_kyfan <- function(X, Y, k = 1L, B = 1000L, seed = 20260925L,
   }, add = TRUE)
   slads_set_seed(as.integer(seed))
   fit <- tryCatch(
-    kyfan_permutation(X, Y, ks = k, B = B),
+    kyfan_permutation(X, Y, ks = k, B = B, relative_tolerance = relative_tolerance),
     error = function(e) stop(
       "Ky-Fan calculation failed: ", conditionMessage(e),
       ". For very large values, rescale both samples by the same factor.",
@@ -124,10 +124,10 @@ method_kyfan <- function(X, Y, k = 1L, B = 1000L, seed = 20260925L,
     stop("Non-finite statistics: check the data scale before testing.", call. = FALSE)
   }
 
-  # Relative tie tolerance preserves the rule under common rescaling.
-  tolerance <- relative_tolerance * abs(fit$statistic)
-  exceedances <- colSums(sweep(fit$perm, 2L, fit$statistic - tolerance, ">="))
-  p_value <- setNames((1 + exceedances) / (B + 1), names(fit$statistic))
+  # Use the same numerical-tie rule as the simulation engine.
+  tolerance <- fit$tie_tolerance
+  exceedances <- fit$exceedances
+  p_value <- fit$p_value
   summary <- data.frame(
     m = nrow(X), p = ncol(X), k = k,
     kyfan_norm = unname(fit$observed[k]),

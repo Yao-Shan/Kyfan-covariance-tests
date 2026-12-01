@@ -141,6 +141,7 @@ $$\widehat p_k=\frac{1+\sum_{b=1}^B\mathbf 1\{T_{k,b}\geq T_{k,\mathrm{obs}}\}}{
 Each permutation uniformly assigns $m$ pooled observations to each group.
 Group means and covariance matrices, with denominator $m-1$, are recomputed.
 All prespecified orders share data and permutations; each gives an unadjusted p-value.
+Numerical ties use the same pooled-scale tolerance as `reports/kyfan_test.Rmd`.
 Seeds depend on the scenario, replicate, and purpose, so changing worker count
 or execution order preserves the random streams.
 

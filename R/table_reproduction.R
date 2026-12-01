@@ -186,8 +186,31 @@ slads_summary <- function(raw, alpha = 0.05) {
 slads_run <- function(grid, R = 1000L, B = 1000L, alpha = 0.05, seed = 20260925L,
                       workers = 1L, output_root = "outputs", resume = TRUE,
                       checkpoint_every = 10L, protected_paths = character()) {
-  stopifnot(R >= 1L, R == as.integer(R), length(B) == 1L, is.finite(B),
-    B >= 19L, B == as.integer(B), alpha > 0, alpha < 1)
+  # Reject invalid scalar parameters before creating outputs or drawing samples.
+  integer_parameter <- function(x, name, minimum = 1L,
+                                maximum = .Machine$integer.max) {
+    if (length(x) != 1L || !is.numeric(x) || is.complex(x) || !is.finite(x) ||
+        x != floor(x) || x < minimum || x > maximum) {
+      stop(name, " must be a single integer in [", minimum, ", ", maximum, "].")
+    }
+    as.integer(x)
+  }
+  R <- integer_parameter(R, "R")
+  B <- integer_parameter(B, "B", minimum = 19L)
+  seed <- integer_parameter(seed, "seed", minimum = 0L, maximum = 2147483646L)
+  workers <- integer_parameter(workers, "workers")
+  checkpoint_every <- integer_parameter(checkpoint_every, "checkpoint_every")
+  if (length(alpha) != 1L || !is.numeric(alpha) || is.complex(alpha) ||
+      !is.finite(alpha) || alpha <= 0 || alpha >= 1) {
+    stop("alpha must be a single number strictly between zero and one.")
+  }
+  if (length(resume) != 1L || !is.logical(resume) || is.na(resume)) {
+    stop("resume must be TRUE or FALSE.")
+  }
+  if (length(output_root) != 1L || !is.character(output_root) ||
+      is.na(output_root) || !nzchar(output_root)) {
+    stop("output_root must be a nonempty path.")
+  }
   # Use one BLAS/OpenMP thread per worker.
   Sys.setenv(
     OMP_NUM_THREADS = "1", OPENBLAS_NUM_THREADS = "1", MKL_NUM_THREADS = "1",
@@ -256,9 +279,6 @@ slads_run <- function(grid, R = 1000L, B = 1000L, alpha = 0.05, seed = 20260925L
     message(g$scenario, ": ", R, " repetitions complete")
     do.call(rbind, done)
   }
-  workers <- as.integer(workers)
-  if (is.na(workers) || workers < 1L)
-    workers <- 1L
   workers <- min(workers, 7L)
   if (.Platform$OS.type == "windows" && workers > 1L) {
     warning("Windows uses serial execution; set workers=1.")
